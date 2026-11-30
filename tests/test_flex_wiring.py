@@ -80,19 +80,64 @@ def test_efficiency_comes_from_baseline_only(example_copy, module_cleanup):
     assert None not in loaded
 
 
-def test_efficiency_must_be_baseline_output(example_copy, module_cleanup):
-    """An efficiency variable that the Baseline MPC does not output is rejected."""
+def _update_correct_costs(**changes):
+    """Change the correct_costs settings of the indicator in the copied flex config."""
     with open(FLEX_CONFIG, encoding="utf-8") as file:
         flex_config = json.load(file)
     indicator_module = next(
         m for m in flex_config["indicator_config"]["agent_config"]["modules"]
         if "indicator" in str(m.get("type"))
     )
-    indicator_module["correct_costs"]["eta_thermal_base"] = "not_an_output"
+    indicator_module["correct_costs"].update(changes)
     with open(FLEX_CONFIG, "w", encoding="utf-8") as file:
         json.dump(flex_config, file)
 
+
+def test_efficiency_must_be_baseline_output(example_copy, module_cleanup):
+    """An efficiency variable that the Baseline MPC does not output is rejected."""
+    _update_correct_costs(eta_thermal_base="not_an_output")
     with pytest.raises(ConfigurationError, match="not_an_output"):
+        _generate()
+
+
+EL_ALIASES = {
+    "baseline": glbs.STORED_EL_ENERGY_ALIAS_BASE,
+    "pos": glbs.STORED_EL_ENERGY_ALIAS_POS,
+    "neg": glbs.STORED_EL_ENERGY_ALIAS_NEG,
+}
+
+
+def test_electrical_storage_wiring(example_copy, module_cleanup):
+    """All three MPCs send the stored electrical energy under their own alias."""
+    # T_out stands in for a stored electrical energy, the example has none
+    _update_correct_costs(stored_electrical_energy_variable="T_out")
+    paths = _generate()
+
+    for mpc, alias in EL_ALIASES.items():
+        module = _module(paths[mpc], "mpc")
+        assert _aliases(module["outputs"])["T_out"] == alias
+        assert module["electrical_storage_variable_name"] == "T_out"
+    indicator_inputs = _aliases(_module(paths["indicator"], "indicator")["inputs"])
+    assert set(EL_ALIASES.values()) <= set(indicator_inputs)
+
+
+def test_no_electrical_storage_wiring(example_copy, module_cleanup):
+    """Without the variable, outputs and indicator inputs stay as in 0.4.1."""
+    paths = _generate()
+
+    assert _aliases(_module(paths["baseline"], "mpc")["outputs"])["T_out"] == "T_out"
+    indicator_inputs = _aliases(_module(paths["indicator"], "indicator")["inputs"])
+    assert not set(EL_ALIASES.values()) & set(indicator_inputs)
+
+
+@pytest.mark.parametrize("variable, message", [
+    ("not_an_output", "not_an_output"),
+    ("E_out", "must differ"),
+])
+def test_electrical_storage_validation(example_copy, module_cleanup, variable, message):
+    """The stored electrical energy must be a Baseline output other than the thermal one."""
+    _update_correct_costs(stored_electrical_energy_variable=variable)
+    with pytest.raises(ConfigurationError, match=message):
         _generate()
 
 

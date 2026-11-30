@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1+flexmod.1
+
+Branch `flexmod_setup`, based on 0.4.1. Changes the corrected costs only (`corrected_costs`, `corrected_costs_rel`); costs, energy flexibility and offers are unchanged.
+
+- Fix the indicator receiving the efficiency of the thermal generation unit (`eta_thermal_base`) from whichever MPC sent last: the Baseline MPC now sends it under the alias `_eta_thermal_base`, and the indicator subscribes by alias. The generator raises a `ConfigurationError` if the efficiency is not an output of the Baseline MPC. Without `eta_thermal_base`, the indicator no longer adds an input named `None`.
+- Add the optional `stored_electrical_energy_variable` to `correct_costs` (e.g. a battery). Its difference between shadow and Baseline MPC enters the corrected costs without division by `eta_thermal_base`: `corrected_costs = costs - mean(c_el) * (dE_stored / mean(eta) + dE_stored_el)`. The MPCs send it under the aliases `_E_stored_el_base/pos/neg`, and the indicator gets these inputs only if the variable is set. `stored_energy_variable` now denotes the stored thermal energy. Without the new variable, the results are identical to 0.4.1.
+
 ## 0.4.1
 
 - Fix FlexibilityIndicator writing no results when using a realtime environment
