@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1+flexmod.2
+
+Branch `flexmod_setup`. Changes how the indicator writes its results file only; all results are unchanged.
+
+- Add `results_write_mode` to the `FlexibilityIndicator` config. `"rewrite"` (default) keeps the previous behavior: all offers stay in memory, and the whole `results_file` is rewritten after every offer, so writing grows with the square of the simulated time. `"append"` writes only the rows of each new offer and keeps no offers in memory. The file is byte-identical to `"rewrite"`. The first write of a run truncates a file left by an earlier run. An int time step is written as a float: with the default environment offset, the time is an int until the first MPC time step has passed, and `"rewrite"` then shows every time step as a float as well (a run with a single offer at an int time is the only case where the files differ).
+
 ## 0.4.1+flexmod.1
 
 Branch `flexmod_setup`, based on 0.4.1. Changes the corrected costs only (`corrected_costs`, `corrected_costs_rel`); costs, energy flexibility and offers are unchanged.

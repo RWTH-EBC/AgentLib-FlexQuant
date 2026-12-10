@@ -9,7 +9,7 @@ optional cost calculations and energy storage corrections.
 import logging
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import agentlib
 import numpy as np
@@ -346,6 +346,16 @@ class FlexibilityIndicatorModuleConfig(agentlib.BaseModuleConfig):
         validate_default=True,
         default=True
     )
+    results_write_mode: Literal["rewrite", "append"] = Field(
+        default="rewrite",
+        description=(
+            "How the results file is written after each offer. 'rewrite' keeps all "
+            "offers in memory and rewrites the whole file, so its cost grows with the "
+            "number of offers. 'append' writes only the rows of the new offer (the first "
+            "write of a run truncates the file) and keeps no offers in memory. Both "
+            "give the same file."
+        ),
+    )
     price_variable: str = Field(
         default="c_pel", description="Name of the price variable sent by a predictor",
     )
@@ -530,6 +540,7 @@ class FlexibilityIndicatorModule(agentlib.BaseModule):
         self.in_provision = False
         self.offer_count = 0
         self.df = pd.DataFrame(columns=pd.Series(self.var_list))
+        self._results_file_started = False
         self.data = FlexibilityData(
             prep_time=self.get(glbs.PREP_TIME).value,
             market_time=self.get(glbs.MARKET_TIME).value,
@@ -758,16 +769,39 @@ class FlexibilityIndicatorModule(agentlib.BaseModule):
                     if output.name == kpi.get_kpi_identifier():
                         self.set(output.name, kpi.value)
 
-        # write results
-        self.df = self.write_results(
-            df=self.df,
-            ts=self.get(glbs.TIME_STEP).value,
-            n=self.get(glbs.PREDICTION_HORIZON).value,
-        )
+        # write and save results
+        self.save_offer_results()
 
-        # save results
-        if self.config.save_results:
-            self.df.to_csv(self.config.results_file)
+    def save_offer_results(self):
+        """Add the rows of the current offer to the results and save them.
+
+        'rewrite' adds them to self.df and rewrites the whole results file.
+        'append' never reassigns self.df, so it stays the empty table and
+        write_results returns only the rows of this offer (none if its timestamp is
+        not newer than the last one). These rows are appended to the results file,
+        whose first write of a run truncates a file left by an earlier run.
+        """
+        ts = self.get(glbs.TIME_STEP).value
+        n = self.get(glbs.PREDICTION_HORIZON).value
+        if self.config.results_write_mode == "append":
+            new_rows = self.write_results(df=self.df, ts=ts, n=n)
+            if self.config.save_results and not new_rows.empty:
+                # With the default offset, the environment time is an int until the
+                # first MPC time step (a float) has passed. 'rewrite' rebuilds the
+                # index over all offers and then shows every time step as a float,
+                # so an int time step is written as a float here.
+                steps = new_rows.index.levels[0]
+                if steps.dtype.kind in "iu":
+                    new_rows.index = new_rows.index.set_levels(steps.astype(float),
+                                                               level=0)
+                first = not self._results_file_started
+                new_rows.to_csv(self.config.results_file, mode="w" if first else "a",
+                                header=first)
+                self._results_file_started = True
+        else:
+            self.df = self.write_results(df=self.df, ts=ts, n=n)
+            if self.config.save_results:
+                self.df.to_csv(self.config.results_file)
 
     def send_flex_offer(
         self,
