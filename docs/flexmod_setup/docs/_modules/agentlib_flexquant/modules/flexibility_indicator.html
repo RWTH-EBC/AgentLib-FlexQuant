@@ -5,7 +5,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>agentlib_flexquant.modules.flexibility_indicator &mdash; agentlib_flexquant 0.4.1+flexmod.1 documentation</title>
+  <title>agentlib_flexquant.modules.flexibility_indicator &mdash; agentlib_flexquant 0.4.1+flexmod.2 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css" />
       <link rel="stylesheet" type="text/css" href="../../../_static/css/theme.css" />
       <link rel="stylesheet" type="text/css" href="../../../_static/autodoc_pydantic.css" />
@@ -83,7 +83,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Optional</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">agentlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -420,6 +420,16 @@
         <span class="n">validate_default</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
         <span class="n">default</span><span class="o">=</span><span class="kc">True</span>
     <span class="p">)</span>
+    <span class="n">results_write_mode</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"rewrite"</span><span class="p">,</span> <span class="s2">"append"</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">default</span><span class="o">=</span><span class="s2">"rewrite"</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="p">(</span>
+            <span class="s2">"How the results file is written after each offer. 'rewrite' keeps all "</span>
+            <span class="s2">"offers in memory and rewrites the whole file, so its cost grows with the "</span>
+            <span class="s2">"number of offers. 'append' writes only the rows of the new offer (the first "</span>
+            <span class="s2">"write of a run truncates the file) and keeps no offers in memory. Both "</span>
+            <span class="s2">"give the same file."</span>
+        <span class="p">),</span>
+    <span class="p">)</span>
     <span class="n">price_variable</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
         <span class="n">default</span><span class="o">=</span><span class="s2">"c_pel"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Name of the price variable sent by a predictor"</span><span class="p">,</span>
     <span class="p">)</span>
@@ -604,6 +614,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">in_provision</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">offer_count</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">var_list</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_results_file_started</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="n">FlexibilityData</span><span class="p">(</span>
             <span class="n">prep_time</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">glbs</span><span class="o">.</span><span class="n">PREP_TIME</span><span class="p">)</span><span class="o">.</span><span class="n">value</span><span class="p">,</span>
             <span class="n">market_time</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">glbs</span><span class="o">.</span><span class="n">MARKET_TIME</span><span class="p">)</span><span class="o">.</span><span class="n">value</span><span class="p">,</span>
@@ -832,16 +843,39 @@
                     <span class="k">if</span> <span class="n">output</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="n">kpi</span><span class="o">.</span><span class="n">get_kpi_identifier</span><span class="p">():</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">output</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">kpi</span><span class="o">.</span><span class="n">value</span><span class="p">)</span>
 
-        <span class="c1"># write results</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">df</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">write_results</span><span class="p">(</span>
-            <span class="n">df</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">df</span><span class="p">,</span>
-            <span class="n">ts</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">glbs</span><span class="o">.</span><span class="n">TIME_STEP</span><span class="p">)</span><span class="o">.</span><span class="n">value</span><span class="p">,</span>
-            <span class="n">n</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">glbs</span><span class="o">.</span><span class="n">PREDICTION_HORIZON</span><span class="p">)</span><span class="o">.</span><span class="n">value</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="c1"># write and save results</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">save_offer_results</span><span class="p">()</span></div>
 
-        <span class="c1"># save results</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">save_results</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">results_file</span><span class="p">)</span></div>
+<div class="viewcode-block" id="FlexibilityIndicatorModule.save_offer_results"><a class="viewcode-back" href="../../../code/agentlib_flexquant.modules.html#agentlib_flexquant.modules.flexibility_indicator.FlexibilityIndicatorModule.save_offer_results">[docs]</a>    <span class="k">def</span><span class="w"> </span><span class="nf">save_offer_results</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Add the rows of the current offer to the results and save them.</span>
+
+<span class="sd">        'rewrite' adds them to self.df and rewrites the whole results file.</span>
+<span class="sd">        'append' never reassigns self.df, so it stays the empty table and</span>
+<span class="sd">        write_results returns only the rows of this offer (none if its timestamp is</span>
+<span class="sd">        not newer than the last one). These rows are appended to the results file,</span>
+<span class="sd">        whose first write of a run truncates a file left by an earlier run.</span>
+<span class="sd">        """</span>
+        <span class="n">ts</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">glbs</span><span class="o">.</span><span class="n">TIME_STEP</span><span class="p">)</span><span class="o">.</span><span class="n">value</span>
+        <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">glbs</span><span class="o">.</span><span class="n">PREDICTION_HORIZON</span><span class="p">)</span><span class="o">.</span><span class="n">value</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">results_write_mode</span> <span class="o">==</span> <span class="s2">"append"</span><span class="p">:</span>
+            <span class="n">new_rows</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">write_results</span><span class="p">(</span><span class="n">df</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">df</span><span class="p">,</span> <span class="n">ts</span><span class="o">=</span><span class="n">ts</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="n">n</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">save_results</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">new_rows</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+                <span class="c1"># With the default offset, the environment time is an int until the</span>
+                <span class="c1"># first MPC time step (a float) has passed. 'rewrite' rebuilds the</span>
+                <span class="c1"># index over all offers and then shows every time step as a float,</span>
+                <span class="c1"># so an int time step is written as a float here.</span>
+                <span class="n">steps</span> <span class="o">=</span> <span class="n">new_rows</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">levels</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+                <span class="k">if</span> <span class="n">steps</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="ow">in</span> <span class="s2">"iu"</span><span class="p">:</span>
+                    <span class="n">new_rows</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="n">new_rows</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">set_levels</span><span class="p">(</span><span class="n">steps</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">),</span>
+                                                               <span class="n">level</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+                <span class="n">first</span> <span class="o">=</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_results_file_started</span>
+                <span class="n">new_rows</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">results_file</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"w"</span> <span class="k">if</span> <span class="n">first</span> <span class="k">else</span> <span class="s2">"a"</span><span class="p">,</span>
+                                <span class="n">header</span><span class="o">=</span><span class="n">first</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_results_file_started</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">df</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">write_results</span><span class="p">(</span><span class="n">df</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">df</span><span class="p">,</span> <span class="n">ts</span><span class="o">=</span><span class="n">ts</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="n">n</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">save_results</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">df</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">results_file</span><span class="p">)</span></div>
 
 <div class="viewcode-block" id="FlexibilityIndicatorModule.send_flex_offer"><a class="viewcode-back" href="../../../code/agentlib_flexquant.modules.html#agentlib_flexquant.modules.flexibility_indicator.FlexibilityIndicatorModule.send_flex_offer">[docs]</a>    <span class="k">def</span><span class="w"> </span><span class="nf">send_flex_offer</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
